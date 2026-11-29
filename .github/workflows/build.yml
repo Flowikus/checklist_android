@@ -32,6 +32,31 @@ jobs:
       - name: Декодирование ключа подписи Android
         run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > release.jks
 
+      - name: Генерация Android-шаблона и включение Core Library Desugaring
+        run: |
+          flet build apk --yes --no-build
+          python - << 'EOF'
+          from pathlib import Path
+          gradle_file = Path("build/flutter/android/app/build.gradle.kts")
+          if not gradle_file.exists():
+              gradle_file = Path("build/flutter/android/app/build.gradle")
+          text = gradle_file.read_text(encoding="utf-8")
+          if "isCoreLibraryDesugaringEnabled" not in text and "coreLibraryDesugaringEnabled" not in text:
+              if gradle_file.suffix == ".kts":
+                  text = text.replace(
+                      "compileOptions {",
+                      "compileOptions {\n        isCoreLibraryDesugaringEnabled = true"
+                  )
+                  text += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+              else:
+                  text = text.replace(
+                      "compileOptions {",
+                      "compileOptions {\n        coreLibraryDesugaringEnabled true"
+                  )
+                  text += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
+              gradle_file.write_text(text, encoding="utf-8")
+          EOF
+
       - name: Сборка подписанного APK через Flet
         run: |
           flet build apk --yes \
