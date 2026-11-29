@@ -96,7 +96,7 @@ def main(page: ft.Page):
             show_renewal_dialog(
                 page=page,
                 repo=repo,
-                period_type=pending_periods,
+                period_type=pending_periods[0],
                 on_edit_requested=switch_to_settings,
                 on_keep_requested=refresh_active_view,
             )

@@ -60,14 +60,17 @@ class NotificationService:
                 pass
 
     @staticmethod
-    def _parse_time_for_date(base_date: datetime, time_str: str) -> datetime:
+    def _parse_time_for_date(
+        base_date: datetime, time_str: str, fallback: str = "09:00"
+    ) -> datetime:
         try:
-            parts = time_str.split(":")
-            hour = int(parts)
-            minute = int(parts[1])
-        except (ValueError, IndexError):
-            hour, minute = 9, 0
-        return base_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            parsed = datetime.strptime(time_str, "%H:%M").time()
+        except (TypeError, ValueError):
+            parsed = datetime.strptime(fallback, "%H:%M").time()
+
+        return base_date.replace(
+            hour=parsed.hour, minute=parsed.minute, second=0, microsecond=0
+        )
 
     async def sync_notifications(self) -> None:
         """Пересчитывает и обновляет расписание уведомлений с защитой от дублей и спама."""
@@ -110,7 +113,9 @@ class NotificationService:
             await self._cancel_safe(self.ID_MORNING_TOMORROW)
 
         # --- 2. ВЕЧЕРНИЙ ДОЖИМ (только если есть невыполненные задачи) ---
-        evening_today = self._parse_time_for_date(now, settings["evening_time"])
+        evening_today = self._parse_time_for_date(
+            now, settings["evening_time"], fallback="20:00"
+        )
         incomplete_today = [t for t in today_tasks if t["is_completed"] == 0]
 
         if evening_today > now and incomplete_today:
@@ -125,7 +130,9 @@ class NotificationService:
             # Все задачи закрыты или время уже прошло — отменяем, чтобы не спамить!
             await self._cancel_safe(self.ID_EVENING_TODAY)
 
-        evening_tomorrow = self._parse_time_for_date(tomorrow_dt, settings["evening_time"])
+        evening_tomorrow = self._parse_time_for_date(
+            tomorrow_dt, settings["evening_time"], fallback="20:00"
+        )
         if tomorrow_tasks:
             msg = random.choice(self.EVENING_PHRASES).format(left=len(tomorrow_tasks))
             await self._schedule_safe(

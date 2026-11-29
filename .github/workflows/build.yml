@@ -27,21 +27,73 @@ jobs:
       - name: Установка Flet и зависимостей
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          python -m pip install -r requirements.txt
+          python -m pip check
+          python -m pip show flet flet-charts flet-android-notifications
+          flet --version
+          python -m compileall -q main.py core ui
 
       - name: Декодирование ключа подписи Android
-        run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > release.jks
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo 'Не задан ANDROID_KEYSTORE_BASE64'; exit 1; }
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
 
       - name: Сборка подписанного APK через Flet
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           flet build apk --yes \
-            --android-signing-key-store release.jks \
-            --android-signing-key-store-password "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
-            --android-signing-key-alias "${{ secrets.ANDROID_KEY_ALIAS }}" \
-            --android-signing-key-password "${{ secrets.ANDROID_KEY_PASSWORD }}"
+            --android-signing-key-store "$RUNNER_TEMP/release.jks" \
+            --android-signing-key-store-password "$ANDROID_KEYSTORE_PASSWORD" \
+            --android-signing-key-alias "$ANDROID_KEY_ALIAS" \
+            --android-signing-key-password "$ANDROID_KEY_PASSWORD"
+
+      - name: Проверка APK и встроенного app.zip
+        run: |
+          python - <<'PY'
+          from io import BytesIO
+          from pathlib import Path
+          from zipfile import BadZipFile, ZipFile
+
+          apks = sorted(Path('build/apk').glob('*.apk'))
+          if not apks:
+              raise SystemExit('В build/apk не найдено ни одного APK')
+
+          for apk in apks:
+              try:
+                  with ZipFile(apk) as outer:
+                      bad = outer.testzip()
+                      if bad:
+                          raise SystemExit(f'{apk}: повреждён файл {bad}')
+
+                      assets = [
+                          name for name in outer.namelist()
+                          if name.startswith('assets/')
+                          and name.rsplit('/', 1)[-1] == 'app.zip'
+                      ]
+                      if not assets:
+                          raise SystemExit(f'{apk}: в assets/ не найден app.zip')
+
+                      for asset in assets:
+                          with ZipFile(BytesIO(outer.read(asset))) as inner:
+                              if not any(not entry.is_dir() for entry in inner.infolist()):
+                                  raise SystemExit(f'{apk}: {asset} пуст')
+                              bad = inner.testzip()
+                              if bad:
+                                  raise SystemExit(f'{apk}: повреждён {asset}, файл {bad}')
+                              print(f'OK: {apk} -> {asset}')
+              except BadZipFile as exc:
+                  raise SystemExit(f'{apk}: некорректный ZIP: {exc}') from exc
+          PY
 
       - name: Сохранение готового APK для скачивания
         uses: actions/upload-artifact@v4
         with:
           name: checklist-app-release
           path: build/apk/*.apk
+          if-no-files-found: error
