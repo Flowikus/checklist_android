@@ -34,66 +34,11 @@ jobs:
 
       - name: Сборка подписанного APK через Flet
         run: |
-          # 1. Генерируем проект (ожидаемо упадет на Gradle, но создаст build/flutter)
           flet build apk --yes \
             --android-signing-key-store release.jks \
             --android-signing-key-store-password "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
             --android-signing-key-alias "${{ secrets.ANDROID_KEY_ALIAS }}" \
-            --android-signing-key-password "${{ secrets.ANDROID_KEY_PASSWORD }}" || true
-
-          # 2. Выводим содержимое build.gradle.kts / build.gradle и жестко добавляем desugaring
-          python - << 'EOF'
-          from pathlib import Path
-          import re
-
-          app_dir = Path("build/flutter/android/app")
-          target = None
-          for name in ["build.gradle.kts", "build.gradle"]:
-              if (app_dir / name).exists():
-                  target = app_dir / name
-                  break
-
-          if not target:
-              raise RuntimeError(f"Файл сборки не найден в {app_dir}. Содержимое: {list(app_dir.glob('*'))}")
-
-          text = target.read_text(encoding="utf-8")
-          print("=== ИСХОДНЫЙ ФАЙЛ ===")
-          print(text)
-
-          if target.suffix == ".kts":
-              # Вставляем isCoreLibraryDesugaringEnabled = true внутри compileOptions
-              text = re.sub(
-                  r"(compileOptions\s*\{)",
-                  r"\1\n        isCoreLibraryDesugaringEnabled = true",
-                  text,
-                  count=1
-              )
-              if "desugar_jdk_libs" not in text:
-                  text += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
-          else:
-              text = re.sub(
-                  r"(compileOptions\s*\{)",
-                  r"\1\n        coreLibraryDesugaringEnabled true",
-                  text,
-                  count=1
-              )
-              if "desugar_jdk_libs" not in text:
-                  text += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
-
-          target.write_text(text, encoding="utf-8")
-          print("=== ПРОПАТЧЕННЫЙ ФАЙЛ ===")
-          print(target.read_text(encoding="utf-8"))
-          EOF
-
-          # 3. Запускаем Gradle напрямую из сгенерированной папки android (не нужен глобальный flutter)
-          cd build/flutter/android
-          chmod +x gradlew
-          ./gradlew assembleRelease
-
-          # 4. Копируем готовый APK туда, откуда его заберет upload-artifact
-          cd ../../..
-          mkdir -p build/apk
-          cp build/flutter/build/app/outputs/flutter-apk/app-release.apk build/apk/
+            --android-signing-key-password "${{ secrets.ANDROID_KEY_PASSWORD }}"
 
       - name: Сохранение готового APK для скачивания
         uses: actions/upload-artifact@v4

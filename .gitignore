@@ -4,3 +4,7 @@ __pycache__/
 storage/
 build/
 *.jks
+build/
+.venv/
+*.jks
+*.apk
