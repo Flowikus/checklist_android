@@ -32,47 +32,53 @@ jobs:
       - name: Декодирование ключа подписи Android
         run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > release.jks
 
-      - name: Инициализация flet-cli и включение Core Library Desugaring
-        run: |
-          flet build --help > /dev/null
-          python - << 'EOF'
-          from pathlib import Path
-
-          search_roots = [Path.home() / ".flet", Path("/opt/hostedtoolcache"), Path("/tmp")]
-          patched = 0
-          for root in search_roots:
-              if not root.exists():
-                  continue
-              for p in root.rglob("build.gradle*"):
-                  if "app" not in p.parts:
-                      continue
-                  text = p.read_text(encoding="utf-8", errors="ignore")
-                  if "compileOptions {" in text and "isCoreLibraryDesugaringEnabled" not in text:
-                      if p.suffix == ".kts":
-                          text = text.replace(
-                              "compileOptions {",
-                              "compileOptions {\n        isCoreLibraryDesugaringEnabled = true"
-                          )
-                          text += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
-                      else:
-                          text = text.replace(
-                              "compileOptions {",
-                              "compileOptions {\n        coreLibraryDesugaringEnabled true"
-                          )
-                          text += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
-                      p.write_text(text, encoding="utf-8")
-                      patched += 1
-                      print(f"Patched: {p}")
-          print(f"Total patched templates: {patched}")
-          EOF
-
       - name: Сборка подписанного APK через Flet
         run: |
+          # 1. Первый запуск генерирует проект build/flutter и настраивает подпись (падает на этапе Gradle)
           flet build apk --yes \
             --android-signing-key-store release.jks \
             --android-signing-key-store-password "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
             --android-signing-key-alias "${{ secrets.ANDROID_KEY_ALIAS }}" \
-            --android-signing-key-password "${{ secrets.ANDROID_KEY_PASSWORD }}"
+            --android-signing-key-password "${{ secrets.ANDROID_KEY_PASSWORD }}" || true
+
+          # 2. Включаем Core Library Desugaring в сгенерированном Android-проекте
+          python - << 'EOF'
+          from pathlib import Path
+
+          app_dir = Path("build/flutter/android/app")
+          patched = False
+
+          for name in ["build.gradle.kts", "build.gradle"]:
+              p = app_dir / name
+              if not p.exists():
+                  continue
+              text = p.read_text(encoding="utf-8")
+              if "isCoreLibraryDesugaringEnabled" not in text and "coreLibraryDesugaringEnabled" not in text:
+                  if p.suffix == ".kts":
+                      text = text.replace(
+                          "compileOptions {",
+                          "compileOptions {\n        isCoreLibraryDesugaringEnabled = true"
+                      )
+                      text += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+                  else:
+                      text = text.replace(
+                          "compileOptions {",
+                          "compileOptions {\n        coreLibraryDesugaringEnabled true"
+                      )
+                      text += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
+                  p.write_text(text, encoding="utf-8")
+                  patched = True
+                  print(f"Успешно пропатчен: {p}")
+
+          if not patched:
+              raise RuntimeError("Не удалось найти или пропатчить build.gradle в build/flutter/android/app")
+          EOF
+
+          # 3. Запускаем финальную компиляцию без перезаписи шаблона и копируем APK
+          cd build/flutter
+          flutter build apk --release
+          mkdir -p ../apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../apk/
 
       - name: Сохранение готового APK для скачивания
         uses: actions/upload-artifact@v4
