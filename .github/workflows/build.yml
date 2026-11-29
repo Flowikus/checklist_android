@@ -29,9 +29,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Сборка APK через Flet
+      - name: Декодирование ключа подписи Android
+        run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > release.jks
+
+      - name: Сборка подписанного APK через Flet
         run: |
-          flet build apk --yes
+          flet build apk --yes \
+            --android-signing-key-store release.jks \
+            --android-signing-key-store-password "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
+            --android-signing-key-alias "${{ secrets.ANDROID_KEY_ALIAS }}" \
+            --android-signing-key-password "${{ secrets.ANDROID_KEY_PASSWORD }}"
 
       - name: Сохранение готового APK для скачивания
         uses: actions/upload-artifact@v4
