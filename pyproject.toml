@@ -18,6 +18,12 @@ copyright = "2026"
 
 [tool.flet.android]
 package_name = "com.example.checklist"
+build_gradle_compile_options = [
+    "isCoreLibraryDesugaringEnabled = true"
+]
+build_gradle_dependencies = [
+    "coreLibraryDesugaring('com.android.tools:desugar_jdk_libs:2.1.4')"
+]
 
 [tool.flet.android.permission]
 "android.permission.POST_NOTIFICATIONS" = true
