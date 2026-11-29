@@ -97,6 +97,15 @@ class DatabaseManager:
             cursor.execute(
                 "ALTER TABLE plant_state ADD COLUMN theme_key TEXT NOT NULL DEFAULT 'teal';"
         )
+        if "notif_enabled" not in p_cols:
+            cursor.execute("ALTER TABLE plant_state ADD COLUMN notif_enabled INTEGER NOT NULL DEFAULT 0;")
+        if "notif_morning_time" not in p_cols:
+            cursor.execute("ALTER TABLE plant_state ADD COLUMN notif_morning_time TEXT NOT NULL DEFAULT '09:00';")
+        if "notif_evening_time" not in p_cols:
+            cursor.execute("ALTER TABLE plant_state ADD COLUMN notif_evening_time TEXT NOT NULL DEFAULT '20:00';")
+        if "notif_plant_enabled" not in p_cols:
+            cursor.execute("ALTER TABLE plant_state ADD COLUMN notif_plant_enabled INTEGER NOT NULL DEFAULT 1;")
+
 
 
     def _create_v5_tables(self, cursor: sqlite3.Cursor) -> None:

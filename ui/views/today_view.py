@@ -8,10 +8,11 @@ from ui.components.week_day_selector import WeekDaySelector
 
 
 class TodayView(ft.Container):
-    def __init__(self, page: ft.Page, repo: ChecklistRepository):
+    def __init__(self, page: ft.Page, repo: ChecklistRepository, notif_service=None):
         super().__init__(expand=True, padding=ft.Padding.only(left=16, right=16, top=12))
         self.app_page = page
         self.repo = repo
+        self.notif_service = notif_service
         self.selected_weekday: int = PeriodHelper.get_current_day_of_week()
         self.selected_date = PeriodHelper.get_date_for_weekday_in_current_week(self.selected_weekday)
 
@@ -345,6 +346,10 @@ class TodayView(ft.Container):
             self.progress_bar.update()
         except RuntimeError:
             pass
+
+        if self.notif_service:
+            self.app_page.run_task(self.notif_service.sync_notifications)
+
 
     def _on_boolean_goal_changed(self, goal_id: int, period_identifier: str, is_completed: bool) -> None:
         coins_delta = self.repo.save_boolean_goal_progress(

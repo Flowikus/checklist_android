@@ -13,12 +13,15 @@ class SettingsView(ft.Container):
         repo: ChecklistRepository,
         initial_period: str = AppStrings.PERIOD_DAY,
         on_theme_changed=None,
+        notif_service=None,
     ):
         super().__init__(expand=True, padding=ft.Padding.only(left=16, right=16, top=12))
         self.app_page = page
         self.repo = repo
         self.selected_period = initial_period
         self.on_theme_changed = on_theme_changed
+        self.notif_service = notif_service
+        self.notif_expanded = False
 
         self.period_selector = ft.Dropdown(
             value=self.selected_period,
@@ -63,6 +66,7 @@ class SettingsView(ft.Container):
         )
 
         self.theme_card = self._build_theme_selector_card()
+        self.notif_card = self._build_notifications_card()
 
         self.content = ft.Column(
             controls=[
@@ -73,13 +77,16 @@ class SettingsView(ft.Container):
                     color=AppColors.TEXT_PRIMARY,
                 ),
                 self.theme_card,
+                self.notif_card,
                 ft.Row(controls=[self.period_selector]),
                 self.tasks_column,
                 ft.Container(content=add_button, padding=ft.Padding.only(bottom=12, top=4)),
             ],
-            spacing=12,
+            spacing=10,
             expand=True,
         )
+
+
 
         self._update_add_button_label()
         self.load_tasks(should_update=False)
@@ -161,6 +168,164 @@ class SettingsView(ft.Container):
         self.theme_card.content = self._build_theme_selector_card().content
         if self.on_theme_changed:
             self.on_theme_changed()
+
+    def _build_notifications_card(self) -> ft.Card:
+        cfg = self.repo.get_notification_settings()
+        enabled = cfg["enabled"]
+        morning_str = cfg["morning_time"]
+        evening_str = cfg["evening_time"]
+        plant_enabled = cfg["plant_enabled"]
+
+        def toggle_expand(e: ft.ControlEvent) -> None:
+            self.notif_expanded = not self.notif_expanded
+            details_col.visible = self.notif_expanded
+            expand_icon.icon = ft.Icons.EXPAND_LESS if self.notif_expanded else ft.Icons.EXPAND_MORE
+            self.notif_card.update()
+
+        def on_main_switch(e: ft.ControlEvent) -> None:
+            new_val = bool(e.control.value)
+            self.repo.save_notification_settings(new_val, morning_str, evening_str, plant_enabled)
+            self.notif_card.content = self._build_notifications_card().content
+            self.notif_card.update()
+            if self.notif_service:
+                if new_val:
+                    self.app_page.run_task(self._enable_and_sync_notifs)
+                else:
+                    self.app_page.run_task(self.notif_service.cancel_all)
+
+        def on_plant_switch(e: ft.ControlEvent) -> None:
+            new_plant = bool(e.control.value)
+            self.repo.save_notification_settings(enabled, morning_str, evening_str, new_plant)
+            self.notif_card.content = self._build_notifications_card().content
+            self.notif_card.update()
+            if self.notif_service:
+                self.app_page.run_task(self.notif_service.sync_notifications)
+
+        def open_time_picker(is_morning: bool) -> None:
+            current_t = morning_str if is_morning else evening_str
+            parts = current_t.split(":")
+            h = int(parts[0]) if len(parts) == 2 and parts[0].isdigit() else 9
+            m = int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else 0
+
+            def handle_time_picked(ev: ft.ControlEvent) -> None:
+                if picker.value:
+                    formatted = f"{picker.value.hour:02d}:{picker.value.minute:02d}"
+                    new_m = formatted if is_morning else morning_str
+                    new_e = evening_str if is_morning else formatted
+                    self.repo.save_notification_settings(enabled, new_m, new_e, plant_enabled)
+                    self.notif_card.content = self._build_notifications_card().content
+                    self.notif_card.update()
+                    if self.notif_service:
+                        self.app_page.run_task(self.notif_service.sync_notifications)
+
+            import datetime as dt_mod
+            picker = ft.TimePicker(
+                value=dt_mod.time(hour=h, minute=m),
+                confirm_text="Готово",
+                cancel_text="Отмена",
+                on_change=handle_time_picked,
+            )
+            self.app_page.show_dialog(picker)
+
+        expand_icon = ft.Icon(
+            ft.Icons.EXPAND_LESS if self.notif_expanded else ft.Icons.EXPAND_MORE,
+            color=AppColors.TEXT_SECONDARY,
+        )
+
+        status_text = (
+            f"Вкл • {morning_str} и {evening_str}"
+            if enabled
+            else "Выключены"
+        )
+
+        header = ft.GestureDetector(
+            on_tap=toggle_expand,
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Row(
+                        spacing=8,
+                        controls=[
+                            ft.Icon(ft.Icons.NOTIFICATIONS_OUTLINED, size=20, color=AppColors.PRIMARY),
+                            ft.Text(
+                                f"Уведомления ({status_text})",
+                                size=13,
+                                weight=ft.FontWeight.W_600,
+                                color=AppColors.TEXT_PRIMARY,
+                            ),
+                        ],
+                    ),
+                    expand_icon,
+                ],
+            ),
+        )
+
+        details_col = ft.Column(
+            visible=self.notif_expanded,
+            spacing=8,
+            controls=[
+                ft.Divider(height=4, color=AppColors.DIVIDER),
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    controls=[
+                        ft.Text("Напоминания в шторке", size=13, color=AppColors.TEXT_PRIMARY),
+                        ft.Switch(
+                            value=enabled,
+                            active_color=AppColors.PRIMARY,
+                            on_change=on_main_switch,
+                        ),
+                    ],
+                ),
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    controls=[
+                        ft.Text("Утренняя сводка", size=13, color=AppColors.TEXT_SECONDARY),
+                        ft.OutlinedButton(
+                            content=ft.Text(morning_str, size=13, color=AppColors.PRIMARY),
+                            disabled=not enabled,
+                            on_click=lambda e: open_time_picker(is_morning=True),
+                        ),
+                    ],
+                ),
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    controls=[
+                        ft.Text("Вечерний дожим задач", size=13, color=AppColors.TEXT_SECONDARY),
+                        ft.OutlinedButton(
+                            content=ft.Text(evening_str, size=13, color=AppColors.PRIMARY),
+                            disabled=not enabled,
+                            on_click=lambda e: open_time_picker(is_morning=False),
+                        ),
+                    ],
+                ),
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    controls=[
+                        ft.Text("Напоминать о поливе растения", size=13, color=AppColors.TEXT_SECONDARY),
+                        ft.Switch(
+                            value=plant_enabled,
+                            disabled=not enabled,
+                            active_color=AppColors.PRIMARY,
+                            on_change=on_plant_switch,
+                        ),
+                    ],
+                ),
+            ],
+        )
+
+        return ft.Card(
+            content=ft.Container(
+                padding=ft.Padding.symmetric(horizontal=14, vertical=10),
+                content=ft.Column(spacing=6, controls=[header, details_col]),
+            )
+        )
+
+    async def _enable_and_sync_notifs(self) -> None:
+        if self.notif_service:
+            await self.notif_service.request_permissions()
+            await self.notif_service.sync_notifications()
+
 
 
     def load_tasks(self, should_update: bool = True) -> None:

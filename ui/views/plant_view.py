@@ -6,10 +6,12 @@ from core.database.repository import ChecklistRepository
 
 
 class PlantView(ft.Container):
-    def __init__(self, page: ft.Page, repo: ChecklistRepository):
+    def __init__(self, page: ft.Page, repo: ChecklistRepository, notif_service=None):
         super().__init__(expand=True, padding=ft.Padding.only(left=16, right=16, top=12))
         self.app_page = page
         self.repo = repo
+        self.notif_service = notif_service
+
 
         # Заголовок с именем растения и кнопкой переименования
         self.plant_name_text = ft.Text(
@@ -441,6 +443,9 @@ class PlantView(ft.Container):
                 duration=1800,
             )
         )
+        if success and self.notif_service:
+            self.app_page.run_task(self.notif_service.sync_notifications)
+
 
     def _open_rename_dialog(self, e: ft.ControlEvent) -> None:
         name_field = ft.TextField(

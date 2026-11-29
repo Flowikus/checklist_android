@@ -697,3 +697,53 @@ class ChecklistRepository:
         with self.db.get_connection() as conn:
             conn.execute("UPDATE plant_state SET theme_key = ? WHERE id = 1;", (theme_key,))
             conn.commit()
+
+    # --- НАСТРОЙКИ УВЕДОМЛЕНИЙ ---
+
+    def get_notification_settings(self) -> dict[str, Any]:
+        with self.db.get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT notif_enabled, notif_morning_time, notif_evening_time, notif_plant_enabled
+                FROM plant_state WHERE id = 1;
+                """
+            ).fetchone()
+            if not row:
+                return {
+                    "enabled": False,
+                    "morning_time": "09:00",
+                    "evening_time": "20:00",
+                    "plant_enabled": True,
+                }
+            return {
+                "enabled": bool(row["notif_enabled"]),
+                "morning_time": row["notif_morning_time"] or "09:00",
+                "evening_time": row["notif_evening_time"] or "20:00",
+                "plant_enabled": bool(row["notif_plant_enabled"]),
+            }
+
+    def save_notification_settings(
+        self,
+        enabled: bool,
+        morning_time: str,
+        evening_time: str,
+        plant_enabled: bool,
+    ) -> None:
+        with self.db.get_connection() as conn:
+            conn.execute(
+                """
+                UPDATE plant_state
+                SET notif_enabled = ?,
+                    notif_morning_time = ?,
+                    notif_evening_time = ?,
+                    notif_plant_enabled = ?
+                WHERE id = 1;
+                """,
+                (
+                    1 if enabled else 0,
+                    morning_time,
+                    evening_time,
+                    1 if plant_enabled else 0,
+                ),
+            )
+            conn.commit()
