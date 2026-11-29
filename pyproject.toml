@@ -24,3 +24,9 @@ package_name = "com.example.checklist"
 "android.permission.SCHEDULE_EXACT_ALARM" = true
 "android.permission.RECEIVE_BOOT_COMPLETED" = true
 "android.permission.VIBRATE" = true
+
+[tool.flet.android.compile_options]
+isCoreLibraryDesugaringEnabled = "true"
+
+[tool.flet.android.dependencies]
+coreLibraryDesugaring = "com.android.tools:desugar_jdk_libs:2.1.4"

@@ -32,35 +32,6 @@ jobs:
       - name: Декодирование ключа подписи Android
         run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > release.jks
 
-      - name: Включение Core Library Desugaring в шаблоне Flet
-        run: |
-          python - << 'EOF'
-          import flet_cli
-          from pathlib import Path
-
-          cli_dir = Path(flet_cli.__file__).parent
-          patched = 0
-          for p in cli_dir.rglob("build.gradle*"):
-              text = p.read_text(encoding="utf-8")
-              if "compileOptions {" in text and "isCoreLibraryDesugaringEnabled" not in text:
-                  if p.suffix == ".kts":
-                      text = text.replace(
-                          "compileOptions {",
-                          "compileOptions {\n        isCoreLibraryDesugaringEnabled = true"
-                      )
-                      text += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
-                  else:
-                      text = text.replace(
-                          "compileOptions {",
-                          "compileOptions {\n        coreLibraryDesugaringEnabled true"
-                      )
-                      text += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
-                  p.write_text(text, encoding="utf-8")
-                  patched += 1
-                  print(f"Patched: {p}")
-          print(f"Total patched templates: {patched}")
-          EOF
-
       - name: Сборка подписанного APK через Flet
         run: |
           flet build apk --yes \
