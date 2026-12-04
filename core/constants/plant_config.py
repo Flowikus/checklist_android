@@ -76,6 +76,75 @@ class PlantConfig:
         },
     ]
 
+        # Стили и цвета горшка: (название, цвет основы, цвет ободка, цена в монетах)
+    POT_STYLES = {
+        "terracotta": {
+            "name": "Терракота",
+            "body": "#85786A",
+            "rim": "#6E6256",
+            "cost": 0,
+        },
+        "ceramic_white": {
+            "name": "Белая керамика",
+            "body": "#E8ECEF",
+            "rim": "#CFD6DC",
+            "cost": 50,
+        },
+        "sage": {
+            "name": "Шалфей",
+            "body": "#7FA08E",
+            "rim": "#638271",
+            "cost": 80,
+        },
+        "royal_blue": {
+            "name": "Кобальт",
+            "body": "#4C6A92",
+            "rim": "#385173",
+            "cost": 120,
+        },
+        "gold": {
+            "name": "Золотой",
+            "body": "#D4AF37",
+            "rim": "#B59020",
+            "cost": 250,
+        },
+    }
+
+    # Декор на горшок: (название, имя иконки ft.Icons, цвет, цена в монетах)
+    POT_DECORS = {
+        "none": {
+            "name": "Без декора",
+            "icon": None,
+            "color": "#FFFFFF",
+            "cost": 0,
+        },
+        "heart": {
+            "name": "Сердечко",
+            "icon": "FAVORITE",
+            "color": "#E57373",
+            "cost": 40,
+        },
+        "star": {
+            "name": "Звёздочка",
+            "icon": "STAR",
+            "color": "#FFD54F",
+            "cost": 60,
+        },
+        "leaf": {
+            "name": "Листок",
+            "icon": "ECO",
+            "color": "#A5D6A7",
+            "cost": 90,
+        },
+        "diamond": {
+            "name": "Кристалл",
+            "icon": "DIAMOND",
+            "color": "#81D4FA",
+            "cost": 180,
+        },
+    }
+
+
     @classmethod
     def get_stage_info(cls, xp: int) -> dict:
         """Возвращает текущую стадию, следующую стадию и прогресс между ними."""

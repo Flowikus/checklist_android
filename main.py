@@ -4,7 +4,6 @@ from core.constants.strings import AppStrings
 from core.database.db_manager import DatabaseManager
 from core.database.repository import ChecklistRepository
 from core.utils.period_helper import PeriodHelper
-from core.utils.notification_service import NotificationService
 from ui.components.renewal_dialog import show_renewal_dialog
 from ui.theme.app_theme import get_app_theme
 from ui.views.today_view import TodayView
@@ -17,43 +16,49 @@ def main(page: ft.Page):
     db_manager = DatabaseManager()
     db_manager.init_db()
     repo = ChecklistRepository(db_manager)
-    notif_service = NotificationService(repo)
 
     # Применяем сохранённую цветовую тему до построения интерфейса
     saved_theme = repo.get_theme_key()
     AppColors.apply_theme(saved_theme)
 
     page.title = AppStrings.APP_TITLE
+
+    page.locale_configuration = ft.LocaleConfiguration(
+    supported_locales=[ft.Locale("ru", "RU")],
+    current_locale=ft.Locale("ru", "RU"),
+    )
+
     page.theme = get_app_theme()
     page.theme_mode = ft.ThemeMode.LIGHT
     page.bgcolor = AppColors.BACKGROUND
+
+
+
 
     def handle_theme_changed():
         page.theme = get_app_theme()
         page.bgcolor = AppColors.BACKGROUND
         nonlocal today_view, plant_view, analytics_view, settings_view, views
-        today_view = TodayView(page=page, repo=repo, notif_service=notif_service)
-        plant_view = PlantView(page=page, repo=repo, notif_service=notif_service)
+        today_view = TodayView(page=page, repo=repo)
+        plant_view = PlantView(page=page, repo=repo)
         analytics_view = AnalyticsView(repo=repo)
         settings_view = SettingsView(
             page=page,
             repo=repo,
             initial_period=settings_view.selected_period,
             on_theme_changed=handle_theme_changed,
-            notif_service=notif_service,
         )
         views = [today_view, plant_view, analytics_view, settings_view]
         body_container.content = settings_view
         page.update()
 
-    today_view = TodayView(page=page, repo=repo, notif_service=notif_service)
-    plant_view = PlantView(page=page, repo=repo, notif_service=notif_service)
+    today_view = TodayView(page=page, repo=repo)
+    plant_view = PlantView(page=page, repo=repo)
     analytics_view = AnalyticsView(repo=repo)
     settings_view = SettingsView(
         page=page,
         repo=repo,
         on_theme_changed=handle_theme_changed,
-        notif_service=notif_service,
     )
 
     views = [today_view, plant_view, analytics_view, settings_view]
@@ -105,7 +110,6 @@ def main(page: ft.Page):
         if e.state == ft.AppLifecycleState.RESUME:
             check_renewals()
             refresh_active_view()
-            page.run_task(notif_service.sync_notifications)
 
     page.on_lifecycle_state_change = on_lifecycle_change
 
@@ -138,7 +142,6 @@ def main(page: ft.Page):
 
     page.add(body_container)
     check_renewals()
-    page.run_task(notif_service.sync_notifications)
 
 
 if __name__ == "__main__":

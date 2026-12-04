@@ -8,6 +8,7 @@ class ChecklistCard(ft.Card):
         self,
         task_data: dict[str, Any],
         on_progress_changed: Callable[[int, bool, float], None],
+        on_delete: Callable[[int], None] | None = None,
     ):
         super().__init__()
         self.task_id: int = task_data["id"]
@@ -123,8 +124,7 @@ class ChecklistCard(ft.Card):
             )
             return
 
-        # --- РЕЖИМ 3: ЗАДАЧА НА СЕГОДНЯ ("День" или "Неделя") ---
-
+        # --- РЕЖИМ 3: ЗАДАЧА НА СЕГОДНЯ ("День", "Неделя" или "Разовое") ---
         if self.has_numeric:
             target = float(self.target_value or 0.0)
             is_done = (num_val >= target) if target > 0 else (num_val > 0)
@@ -136,8 +136,6 @@ class ChecklistCard(ft.Card):
             check_color="#FFFFFF",
             on_change=self._handle_checkbox_change,
         )
-
-
         self.title_text = ft.Text(
             task_data["title"],
             size=16,
@@ -147,14 +145,13 @@ class ChecklistCard(ft.Card):
 
         subtitle_controls: list[ft.Control] = [self.title_text]
         sub_hints: list[str] = []
-
+        if task_data.get("period_type") == "once":
+            sub_hints.append("Разовое событие")
         if self.has_numeric and self.target_value:
             target_fmt = int(self.target_value) if self.target_value.is_integer() else self.target_value
             sub_hints.append(f"Ориентир: {target_fmt} {self.unit_name}".strip())
-
         if task_data.get("linked_goal_ids"):
             sub_hints.append("Связано с целью")
-
         if sub_hints:
             subtitle_controls.append(
                 ft.Text(
@@ -173,12 +170,11 @@ class ChecklistCard(ft.Card):
             ),
         ]
 
-        self.number_field: ft.TextField | None = None
+        self.number_field = None
         if self.has_numeric:
             display_val = ""
             if num_val > 0:
                 display_val = str(int(num_val) if num_val.is_integer() else num_val)
-
             self.number_field = ft.TextField(
                 value=display_val,
                 hint_text="0",
@@ -193,7 +189,6 @@ class ChecklistCard(ft.Card):
                 text_size=15,
                 on_change=self._handle_number_change,
             )
-
             row_controls.append(
                 ft.Row(
                     spacing=6,
@@ -210,6 +205,17 @@ class ChecklistCard(ft.Card):
                 )
             )
 
+        if task_data.get("period_type") == "once" and on_delete is not None:
+            row_controls.append(
+                ft.IconButton(
+                    icon=ft.Icons.DELETE_OUTLINE,
+                    icon_size=20,
+                    icon_color=AppColors.TEXT_SECONDARY,
+                    tooltip="Удалить событие",
+                    on_click=lambda e, tid=self.task_id: on_delete(tid),
+                )
+            )
+
         self.content = ft.Container(
             padding=ft.Padding.symmetric(horizontal=10, vertical=8),
             content=ft.Row(
@@ -218,6 +224,7 @@ class ChecklistCard(ft.Card):
                 spacing=8,
             ),
         )
+
 
     def _parse_numeric_value(self) -> float:
         if not self.number_field or not self.number_field.value:

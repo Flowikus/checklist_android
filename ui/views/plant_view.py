@@ -10,8 +10,6 @@ class PlantView(ft.Container):
         super().__init__(expand=True, padding=ft.Padding.only(left=16, right=16, top=12))
         self.app_page = page
         self.repo = repo
-        self.notif_service = notif_service
-
 
         # Заголовок с именем растения и кнопкой переименования
         self.plant_name_text = ft.Text(
@@ -130,8 +128,8 @@ class PlantView(ft.Container):
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
-                        ft.Row(
-                            spacing=4,
+                                               ft.Row(
+                            spacing=2,
                             controls=[
                                 self.plant_name_text,
                                 ft.IconButton(
@@ -140,6 +138,13 @@ class PlantView(ft.Container):
                                     icon_color=AppColors.TEXT_SECONDARY,
                                     tooltip="Переименовать",
                                     on_click=self._open_rename_dialog,
+                                ),
+                                ft.IconButton(
+                                    icon=ft.Icons.PALETTE_OUTLINED,
+                                    icon_size=19,
+                                    icon_color=AppColors.PRIMARY,
+                                    tooltip="Украсить горшок",
+                                    on_click=self._open_pot_shop_dialog,
                                 ),
                             ],
                         ),
@@ -192,7 +197,7 @@ class PlantView(ft.Container):
             self.hydration_label.color = AppColors.WARNING_DELETE
             self.hydration_progress.color = AppColors.WARNING_DELETE
 
-        self.plant_visual_holder.content = self._build_plant_illustration(cur["stage"], hyd)
+        self.plant_visual_holder.content = self._build_plant_illustration(cur["stage"], hyd, state)
         self._rebuild_action_cards(state)
 
         if should_update:
@@ -201,14 +206,25 @@ class PlantView(ft.Container):
             except RuntimeError:
                 pass
     @staticmethod
-    def _build_plant_illustration(stage: int, hydration: int) -> ft.Control:
-        """Рисует стилизованное растение в горшке в зависимости от стадии (1..6) и влажности."""
+    def _build_plant_illustration(stage: int, hydration: int, state: dict[str, Any]) -> ft.Control:
+        """Рисует стилизованное растение в горшке в зависимости от стадии (1..6), влажности и кастомизации."""
         leaf_color = "#5E9472" if hydration >= 30 else AppColors.NEUTRAL_ACCENT
         stem_color = AppColors.PRIMARY
-        pot_color = AppColors.NEUTRAL_ACCENT
-        pot_rim_color = "#6E6256"
 
-        # Горшок (общий для всех стадий)
+        style_key = state.get("pot_style") or "terracotta"
+        decor_key = state.get("pot_decor") or "none"
+        style_cfg = PlantConfig.POT_STYLES.get(style_key, PlantConfig.POT_STYLES["terracotta"])
+        decor_cfg = PlantConfig.POT_DECORS.get(decor_key, PlantConfig.POT_DECORS["none"])
+
+        pot_color = style_cfg["body"]
+        pot_rim_color = style_cfg["rim"]
+
+        decor_widget = None
+        if decor_cfg["icon"]:
+            icon_enum = getattr(ft.Icons, decor_cfg["icon"], ft.Icons.STAR)
+            decor_widget = ft.Icon(icon_enum, size=20, color=decor_cfg["color"])
+
+        # Горшок (общий для всех стадий, с выбранным стилем и украшением)
         pot = ft.Column(
             spacing=0,
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
@@ -224,9 +240,12 @@ class PlantView(ft.Container):
                     height=42,
                     bgcolor=pot_color,
                     border_radius=ft.BorderRadius.only(bottom_left=14, bottom_right=14),
+                    alignment=ft.Alignment.CENTER,
+                    content=decor_widget,
                 ),
             ],
         )
+
 
         # Верхняя часть растения по стадиям 1..6
         if stage == 1:
@@ -443,9 +462,6 @@ class PlantView(ft.Container):
                 duration=1800,
             )
         )
-        if success and self.notif_service:
-            self.app_page.run_task(self.notif_service.sync_notifications)
-
 
     def _open_rename_dialog(self, e: ft.ControlEvent) -> None:
         name_field = ft.TextField(
@@ -489,6 +505,108 @@ class PlantView(ft.Container):
                     ],
                 ),
             ),
+            bgcolor=AppColors.CARD_BG,
+            shape=ft.RoundedRectangleBorder(radius=16),
+        )
+        self.app_page.show_dialog(dlg)
+
+    def _open_pot_shop_dialog(self, e: ft.ControlEvent) -> None:
+        def build_dialog_content() -> ft.Column:
+            state = self.repo.get_plant_state()
+            unlocked_pots = {x.strip() for x in (state.get("unlocked_pots") or "terracotta").split(",") if x.strip()}
+            unlocked_decors = {x.strip() for x in (state.get("unlocked_decors") or "none").split(",") if x.strip()}
+
+            def on_select_item(cat: str, key: str) -> None:
+                ok, msg = self.repo.buy_or_equip_pot_item(cat, key)
+                self.refresh_data(should_update=True)
+                dlg.content.content = build_dialog_content()
+                dlg.update()
+                self.app_page.show_dialog(
+                    ft.SnackBar(
+                        content=ft.Text(msg, color="#FFFFFF"),
+                        bgcolor=AppColors.SUCCESS if ok else AppColors.WARNING_DELETE,
+                        duration=1500,
+                    )
+                )
+
+            style_controls: list[ft.Control] = []
+            for key, cfg in PlantConfig.POT_STYLES.items():
+                is_active = state.get("pot_style") == key
+                is_owned = key in unlocked_pots
+                badge = "Надето" if is_active else ("Выбрать" if is_owned else f"{cfg['cost']} монет")
+                style_controls.append(
+                    ft.ListTile(
+                        leading=ft.Container(
+                            width=24,
+                            height=24,
+                            border_radius=12,
+                            bgcolor=cfg["body"],
+                            border=ft.Border.all(2, cfg["rim"]),
+                        ),
+                        title=ft.Text(cfg["name"], size=14, weight=ft.FontWeight.W_600, color=AppColors.TEXT_PRIMARY),
+                        trailing=ft.Text(
+                            badge,
+                            size=12,
+                            weight=ft.FontWeight.BOLD,
+                            color=AppColors.SUCCESS if is_active else AppColors.PRIMARY,
+                        ),
+                        on_click=lambda ev, k=key: on_select_item("style", k),
+                    )
+                )
+
+            decor_controls: list[ft.Control] = []
+            for key, cfg in PlantConfig.POT_DECORS.items():
+                is_active = state.get("pot_decor") == key
+                is_owned = key in unlocked_decors
+                badge = "Надето" if is_active else ("Выбрать" if is_owned else f"{cfg['cost']} монет")
+                icon_w = (
+                    ft.Icon(getattr(ft.Icons, cfg["icon"]), color=cfg["color"], size=22)
+                    if cfg["icon"]
+                    else ft.Icon(ft.Icons.BLOCK, color=AppColors.TEXT_SECONDARY, size=20)
+                )
+                decor_controls.append(
+                    ft.ListTile(
+                        leading=icon_w,
+                        title=ft.Text(cfg["name"], size=14, weight=ft.FontWeight.W_600, color=AppColors.TEXT_PRIMARY),
+                        trailing=ft.Text(
+                            badge,
+                            size=12,
+                            weight=ft.FontWeight.BOLD,
+                            color=AppColors.SUCCESS if is_active else AppColors.PRIMARY,
+                        ),
+                        on_click=lambda ev, k=key: on_select_item("decor", k),
+                    )
+                )
+
+            return ft.Column(
+                scroll=ft.ScrollMode.AUTO,
+                spacing=6,
+                controls=[
+                    ft.Text(
+                        f"Ваш баланс: {state['coins']} монет",
+                        size=13,
+                        weight=ft.FontWeight.BOLD,
+                        color=AppColors.PRIMARY,
+                    ),
+                    ft.Text("Цвет и материал горшка", size=13, weight=ft.FontWeight.W_600, color=AppColors.TEXT_SECONDARY),
+                    *style_controls,
+                    ft.Divider(height=6, color=AppColors.DIVIDER),
+                    ft.Text("Украшение на горшок", size=13, weight=ft.FontWeight.W_600, color=AppColors.TEXT_SECONDARY),
+                    *decor_controls,
+                ],
+            )
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Украсить горшок", size=18, weight=ft.FontWeight.BOLD, color=AppColors.TEXT_PRIMARY),
+            content=ft.Container(width=330, height=380, content=build_dialog_content()),
+            actions=[
+                ft.FilledButton(
+                    content=ft.Text("Готово"),
+                    style=ft.ButtonStyle(bgcolor=AppColors.PRIMARY, color="#FFFFFF"),
+                    on_click=lambda ev: self.app_page.pop_dialog(),
+                )
+            ],
             bgcolor=AppColors.CARD_BG,
             shape=ft.RoundedRectangleBorder(radius=16),
         )

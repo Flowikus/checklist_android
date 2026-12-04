@@ -5,6 +5,7 @@ from core.database.repository import ChecklistRepository
 from core.utils.period_helper import PeriodHelper
 from ui.components.checklist_card import ChecklistCard
 from ui.components.week_day_selector import WeekDaySelector
+from datetime import datetime
 
 
 class TodayView(ft.Container):
@@ -12,7 +13,6 @@ class TodayView(ft.Container):
         super().__init__(expand=True, padding=ft.Padding.only(left=16, right=16, top=12))
         self.app_page = page
         self.repo = repo
-        self.notif_service = notif_service
         self.selected_weekday: int = PeriodHelper.get_current_day_of_week()
         self.selected_date = PeriodHelper.get_date_for_weekday_in_current_week(self.selected_weekday)
 
@@ -115,11 +115,33 @@ class TodayView(ft.Container):
             scroll=ft.ScrollMode.AUTO,
             expand=True,
             controls=[
-                ft.Text(
-                    "Задачи на день",
-                    size=14,
-                    weight=ft.FontWeight.W_600,
-                    color=AppColors.TEXT_SECONDARY,
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Text(
+                            "Задачи на день",
+                            size=14,
+                            weight=ft.FontWeight.W_600,
+                            color=AppColors.TEXT_SECONDARY,
+                        ),
+                        ft.TextButton(
+                            content=ft.Row(
+                                spacing=4,
+                                tight=True,
+                                controls=[
+                                    ft.Icon(ft.Icons.ADD, size=18, color=AppColors.PRIMARY),
+                                    ft.Text(
+                                        "Событие",
+                                        size=13,
+                                        weight=ft.FontWeight.W_600,
+                                        color=AppColors.PRIMARY,
+                                    ),
+                                ],
+                            ),
+                            on_click=self._open_quick_once_dialog,
+                        ),
+                    ],
                 ),
                 self.daily_tasks_column,
                 ft.Divider(height=8, color=AppColors.DIVIDER),
@@ -256,8 +278,10 @@ class TodayView(ft.Container):
                     ChecklistCard(
                         task_data=t,
                         on_progress_changed=self._on_daily_task_changed,
+                        on_delete=self._delete_once_task,
                     )
                 )
+
 
         total_tasks = len(tasks)
         done_tasks = sum(1 for t in tasks if t["is_completed"] == 1)
@@ -347,9 +371,6 @@ class TodayView(ft.Container):
         except RuntimeError:
             pass
 
-        if self.notif_service:
-            self.app_page.run_task(self.notif_service.sync_notifications)
-
 
     def _on_boolean_goal_changed(self, goal_id: int, period_identifier: str, is_completed: bool) -> None:
         coins_delta = self.repo.save_boolean_goal_progress(
@@ -360,3 +381,102 @@ class TodayView(ft.Container):
         self._update_coins_display(should_update=True)
         self._refresh_goals_blocks(should_update=True)
         self._show_reward_toast(coins_delta)
+
+    def _delete_once_task(self, task_id: int) -> None:
+        self.repo.delete_checklist_item(task_id)
+        self.refresh_data(should_update=True)
+
+    def _open_quick_once_dialog(self, e: ft.ControlEvent) -> None:
+        def on_date_selected(ev: ft.ControlEvent) -> None:
+            if not date_picker.value:
+                return
+            chosen_dt = date_picker.value
+            if not isinstance(chosen_dt, datetime):
+                chosen_dt = datetime.combine(chosen_dt, datetime.min.time())
+            self._show_once_title_dialog(chosen_dt)
+
+        date_picker = ft.DatePicker(
+            value=self.selected_date,
+            first_date=datetime(2024, 1, 1),
+            last_date=datetime(2035, 12, 31),
+            help_text="Выберите дату события",
+            cancel_text="Отмена",
+            confirm_text="Далее",
+            field_label_text="Введите дату",
+            field_hint_text="дд.мм.гггг",
+            error_format_text="Неверный формат даты",
+            error_invalid_text="Дата вне допустимого диапазона",
+            on_change=on_date_selected,
+        )
+        self.app_page.show_dialog(date_picker)
+
+    def _show_once_title_dialog(self, target_dt: datetime) -> None:
+        date_str = PeriodHelper.get_current_period_id(AppStrings.PERIOD_DAY, target_dt)
+        display_date = PeriodHelper.get_period_display_name(AppStrings.PERIOD_DAY, target_dt)
+
+        title_field = ft.TextField(
+            label="Название спонтанной задачи",
+            hint_text="Например, Забрать посылку",
+            autofocus=True,
+            border_radius=10,
+        )
+
+        def save_once(ev: ft.ControlEvent) -> None:
+            val = (title_field.value or "").strip()
+            if not val:
+                title_field.error_text = "Введите название"
+                dlg.update()
+                return
+            self.repo.create_checklist_item(
+                title=val,
+                period_type=AppStrings.PERIOD_ONCE,
+                specific_date=date_str,
+            )
+            self.app_page.pop_dialog()
+            self.refresh_data(should_update=True)
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text(
+                "Разовое событие",
+                size=18,
+                weight=ft.FontWeight.BOLD,
+                color=AppColors.TEXT_PRIMARY,
+            ),
+            content=ft.Container(
+                width=310,
+                content=ft.Column(
+                    tight=True,
+                    spacing=12,
+                    controls=[
+                        ft.Row(
+                            spacing=6,
+                            controls=[
+                                ft.Icon(ft.Icons.EVENT, size=18, color=AppColors.PRIMARY),
+                                ft.Text(
+                                    f"Дата: {display_date}",
+                                    size=13,
+                                    weight=ft.FontWeight.W_600,
+                                    color=AppColors.PRIMARY,
+                                ),
+                            ],
+                        ),
+                        title_field,
+                    ],
+                ),
+            ),
+            actions=[
+                ft.TextButton(
+                    content=ft.Text(AppStrings.BTN_CANCEL, color=AppColors.TEXT_SECONDARY),
+                    on_click=lambda ev: self.app_page.pop_dialog(),
+                ),
+                ft.FilledButton(
+                    content=ft.Text("Добавить"),
+                    style=ft.ButtonStyle(bgcolor=AppColors.PRIMARY, color="#FFFFFF"),
+                    on_click=save_once,
+                ),
+            ],
+            bgcolor=AppColors.CARD_BG,
+            shape=ft.RoundedRectangleBorder(radius=16),
+        )
+        self.app_page.show_dialog(dlg)

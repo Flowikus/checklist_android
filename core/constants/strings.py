@@ -13,6 +13,7 @@ class AppStrings:
     PERIOD_WEEK = "week"
     PERIOD_MONTH = "month"
     PERIOD_YEAR = "year"
+    PERIOD_ONCE = "once"
 
     # Дни недели
     DAYS_SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]

@@ -20,11 +20,14 @@ class ChecklistRepository:
         days_of_week: str | None = None,
         goal_type: str = "numeric",
         linked_goal_ids: str | None = None,
+        specific_date: str | None = None,
     ) -> int:
         created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         clean_title = title.strip()
-
-        if period_type == "week" and not days_of_week:
+        if period_type == "once":
+            days_of_week = None
+            goal_type = "numeric"
+        elif period_type == "week" and not days_of_week:
             days_of_week = "1,2,3,4,5,6,7"
         elif period_type != "week":
             days_of_week = None
@@ -41,9 +44,9 @@ class ChecklistRepository:
                 """
                 INSERT INTO checklists (
                     title, period_type, days_of_week, goal_type, linked_goal_ids,
-                    has_numeric_input, unit_name, target_value, is_active, created_at
+                    has_numeric_input, unit_name, target_value, is_active, created_at, specific_date
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 """,
                 (
                     clean_title,
@@ -55,10 +58,12 @@ class ChecklistRepository:
                     unit_name.strip() if unit_name else None,
                     target_value,
                     created_at,
+                    specific_date,
                 ),
             )
             conn.commit()
             return cursor.lastrowid
+
 
     def get_all_items(self, period_type: str | None = None, only_active: bool = True) -> list[dict[str, Any]]:
         query = "SELECT * FROM checklists WHERE 1=1"
@@ -147,8 +152,9 @@ class ChecklistRepository:
     def get_tasks_for_date(self, date_str: str, day_of_week: int) -> list[dict[str, Any]]:
         """
         Возвращает все задачи на конкретную дату ('YYYY-MM-DD') и день недели (1..7):
-        1) Все ежедневные ('day') задачи
-        2) Недельные ('week') задачи, назначенные на этот день недели
+        1) Разовые ('once') события на эту дату
+        2) Все ежедневные ('day') задачи
+        3) Недельные ('week') задачи, назначенные на этот день недели
         """
         with self.db.get_connection() as conn:
             rows = conn.execute(
@@ -158,6 +164,7 @@ class ChecklistRepository:
                     c.title,
                     c.period_type,
                     c.days_of_week,
+                    c.specific_date,
                     c.linked_goal_ids,
                     c.has_numeric_input,
                     c.unit_name,
@@ -169,12 +176,12 @@ class ChecklistRepository:
                     ON c.id = l.checklist_id 
                     AND l.period_identifier = ?
                     AND l.day_of_week = 0
-                WHERE c.period_type IN ('day', 'week') AND c.is_active = 1
-                ORDER BY c.period_type ASC, c.id ASC
+                WHERE (c.period_type IN ('day', 'week') OR (c.period_type = 'once' AND c.specific_date = ?))
+                  AND c.is_active = 1
+                ORDER BY CASE c.period_type WHEN 'once' THEN 0 ELSE 1 END, c.period_type ASC, c.id ASC
                 """,
-                (date_str,),
+                (date_str, date_str),
             ).fetchall()
-
         day_str = str(day_of_week)
         tasks: list[dict[str, Any]] = []
         for row in rows:
@@ -185,9 +192,7 @@ class ChecklistRepository:
                     continue
             item["is_goal_card"] = False
             tasks.append(item)
-
         return tasks
-
 
     # --- ЦЕЛИ МЕСЯЦА И ГОДА (НАКОПИТЕЛЬНЫЕ И ЧЕК-БОКСЫ) ---
 
@@ -344,6 +349,7 @@ class ChecklistRepository:
             """
             rows = conn.execute(query, (limit,)).fetchall()
             return [dict(row) for row in reversed(rows)]
+
     def save_daily_task_progress(
         self,
         checklist_id: int,
@@ -441,9 +447,10 @@ class ChecklistRepository:
             FROM checklists c
             LEFT JOIN checklist_logs l 
                 ON c.id = l.checklist_id AND l.period_identifier = ? AND l.day_of_week = 0
-            WHERE c.period_type IN ('day', 'week') AND c.is_active = 1
+            WHERE (c.period_type IN ('day', 'week') OR (c.period_type = 'once' AND c.specific_date = ?))
+              AND c.is_active = 1
             """,
-            (date_str,),
+            (date_str, date_str),
         ).fetchall()
         day_str = str(day_of_week)
         res = []
@@ -453,6 +460,7 @@ class ChecklistRepository:
                 continue
             res.append(d)
         return res
+
 
     def _check_numeric_goals_rewards(self, conn: Any, period_type: str, period_identifier: str) -> int:
         """Начисляет награду за достижение накопительной цели месяца или года (один раз за период)."""
@@ -698,52 +706,55 @@ class ChecklistRepository:
             conn.execute("UPDATE plant_state SET theme_key = ? WHERE id = 1;", (theme_key,))
             conn.commit()
 
-    # --- НАСТРОЙКИ УВЕДОМЛЕНИЙ ---
+    # --- КАСТОМИЗАЦИЯ ГОРШКА ---
+    def buy_or_equip_pot_item(self, category: str, item_key: str) -> tuple[bool, str]:
+        """
+        category: 'style' (стиль/цвет горшка) или 'decor' (украшение на горшке).
+        Покупает (если ещё не куплено) и устанавливает предмет.
+        """
+        state = self.get_plant_state()
+        if category == "style":
+            catalog = PlantConfig.POT_STYLES
+            unlocked_col = "unlocked_pots"
+            active_col = "pot_style"
+        elif category == "decor":
+            catalog = PlantConfig.POT_DECORS
+            unlocked_col = "unlocked_decors"
+            active_col = "pot_decor"
+        else:
+            return False, "Неизвестная категория"
 
-    def get_notification_settings(self) -> dict[str, Any]:
-        with self.db.get_connection() as conn:
-            row = conn.execute(
-                """
-                SELECT notif_enabled, notif_morning_time, notif_evening_time, notif_plant_enabled
-                FROM plant_state WHERE id = 1;
-                """
-            ).fetchone()
-            if not row:
-                return {
-                    "enabled": False,
-                    "morning_time": "09:00",
-                    "evening_time": "20:00",
-                    "plant_enabled": True,
-                }
-            return {
-                "enabled": bool(row["notif_enabled"]),
-                "morning_time": row["notif_morning_time"] or "09:00",
-                "evening_time": row["notif_evening_time"] or "20:00",
-                "plant_enabled": bool(row["notif_plant_enabled"]),
-            }
+        if item_key not in catalog:
+            return False, "Предмет не найден"
 
-    def save_notification_settings(
-        self,
-        enabled: bool,
-        morning_time: str,
-        evening_time: str,
-        plant_enabled: bool,
-    ) -> None:
+        item = catalog[item_key]
+        unlocked = {x.strip() for x in (state.get(unlocked_col) or "").split(",") if x.strip()}
+
+        # Если предмет уже куплен — просто надеваем его
+        if item_key in unlocked:
+            with self.db.get_connection() as conn:
+                conn.execute(
+                    f"UPDATE plant_state SET {active_col} = ? WHERE id = 1;",
+                    (item_key,),
+                )
+                conn.commit()
+            return True, f"Выбрано: {item['name']}"
+
+        # Проверяем баланс монет и совершаем покупку
+        cost = int(item["cost"])
+        if state["coins"] < cost:
+            return False, f"Недостаточно монет (нужно {cost})"
+
+        unlocked.add(item_key)
+        new_unlocked_str = ",".join(sorted(unlocked))
         with self.db.get_connection() as conn:
             conn.execute(
-                """
+                f"""
                 UPDATE plant_state
-                SET notif_enabled = ?,
-                    notif_morning_time = ?,
-                    notif_evening_time = ?,
-                    notif_plant_enabled = ?
+                SET coins = coins - ?, {unlocked_col} = ?, {active_col} = ?
                 WHERE id = 1;
                 """,
-                (
-                    1 if enabled else 0,
-                    morning_time,
-                    evening_time,
-                    1 if plant_enabled else 0,
-                ),
+                (cost, new_unlocked_str, item_key),
             )
             conn.commit()
+        return True, f"Куплено и установлено: {item['name']}!"

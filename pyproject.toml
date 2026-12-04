@@ -6,7 +6,6 @@ requires-python = ">=3.11"
 dependencies = [
     "flet>=1.0.0",
     "flet-charts",
-    "flet-android-notifications",
 ]
 
 [tool.flet]

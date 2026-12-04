@@ -52,6 +52,11 @@ class DatabaseManager:
                         cursor.execute(
                             "ALTER TABLE checklists ADD COLUMN linked_goal_ids TEXT;"
                         )
+                    if "specific_date" not in columns:
+                        cursor.execute(
+                            "ALTER TABLE checklists ADD COLUMN specific_date TEXT;"
+                        )
+
 
                 # Миграция v5: добавляем reward_claimed в checklist_logs и таблицу plant_state
                 cursor.execute("PRAGMA table_info(checklist_logs);")
@@ -96,16 +101,23 @@ class DatabaseManager:
         if "theme_key" not in p_cols:
             cursor.execute(
                 "ALTER TABLE plant_state ADD COLUMN theme_key TEXT NOT NULL DEFAULT 'teal';"
-        )
-        if "notif_enabled" not in p_cols:
-            cursor.execute("ALTER TABLE plant_state ADD COLUMN notif_enabled INTEGER NOT NULL DEFAULT 0;")
-        if "notif_morning_time" not in p_cols:
-            cursor.execute("ALTER TABLE plant_state ADD COLUMN notif_morning_time TEXT NOT NULL DEFAULT '09:00';")
-        if "notif_evening_time" not in p_cols:
-            cursor.execute("ALTER TABLE plant_state ADD COLUMN notif_evening_time TEXT NOT NULL DEFAULT '20:00';")
-        if "notif_plant_enabled" not in p_cols:
-            cursor.execute("ALTER TABLE plant_state ADD COLUMN notif_plant_enabled INTEGER NOT NULL DEFAULT 1;")
-
+            )
+        if "pot_style" not in p_cols:
+            cursor.execute(
+                "ALTER TABLE plant_state ADD COLUMN pot_style TEXT NOT NULL DEFAULT 'terracotta';"
+            )
+        if "pot_decor" not in p_cols:
+            cursor.execute(
+                "ALTER TABLE plant_state ADD COLUMN pot_decor TEXT NOT NULL DEFAULT 'none';"
+            )
+        if "unlocked_pots" not in p_cols:
+            cursor.execute(
+                "ALTER TABLE plant_state ADD COLUMN unlocked_pots TEXT NOT NULL DEFAULT 'terracotta';"
+            )
+        if "unlocked_decors" not in p_cols:
+            cursor.execute(
+                "ALTER TABLE plant_state ADD COLUMN unlocked_decors TEXT NOT NULL DEFAULT 'none';"
+            )
 
 
     def _create_v5_tables(self, cursor: sqlite3.Cursor) -> None:
@@ -113,7 +125,7 @@ class DatabaseManager:
             CREATE TABLE IF NOT EXISTS checklists (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
-                period_type TEXT NOT NULL CHECK(period_type IN ('day', 'week', 'month', 'year')),
+                period_type TEXT NOT NULL CHECK(period_type IN ('day', 'week', 'month', 'year', 'once')),
                 days_of_week TEXT,
                 goal_type TEXT NOT NULL DEFAULT 'numeric',
                 linked_goal_ids TEXT,
@@ -121,7 +133,8 @@ class DatabaseManager:
                 unit_name TEXT,
                 target_value REAL,
                 is_active INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                specific_date TEXT
             );
         """)
 
